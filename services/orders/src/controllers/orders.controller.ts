@@ -23,6 +23,7 @@ export const createOrderController = asyncHandler(async (req: Request, res: Resp
 
   const result = await sagaService.createOrder({
     userId: req.user!.id,
+    userEmail: req.user!.email || "customer@passflow.dev",
     idempotencyKey: idempotencyKey.trim(),
     queueToken,
     input,
@@ -52,6 +53,61 @@ export const adminSagasController = asyncHandler(async (req: Request, res: Respo
   const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 50;
   const data = await sagaService.listAdminSagas(Number.isFinite(limit) ? limit : 50);
   res.status(HTTPSTATUS.OK).json({ data });
+});
+
+export const simulatePaymentController = asyncHandler(async (req: Request, res: Response) => {
+  if (process.env.NODE_ENV === "production") {
+    res.status(HTTPSTATUS.FORBIDDEN).json({ message: "Payment simulation disabled in production" });
+    return;
+  }
+  const orderId = String(req.params.id);
+  const existing = await sagaService.getOrderById(orderId, {
+    id: req.user!.id,
+    role: req.user!.role,
+  });
+
+  const outcome = String(req.body?.outcome ?? "SUCCESS");
+  let eventType: "PaymentCaptured" | "PaymentFailed" | "ReservationExpired" = "PaymentCaptured";
+  let payload: Record<string, unknown> = {};
+
+  if (outcome === "SUCCESS") {
+    eventType = "PaymentCaptured";
+    payload = { razorpayPaymentId: `pay_sim_${Date.now()}` };
+  } else if (outcome === "FAIL") {
+    eventType = "PaymentFailed";
+    payload = { reason: "simulated_payment_failed" };
+  } else if (outcome === "EXPIRE") {
+    eventType = "ReservationExpired";
+    payload = { reason: "simulated_hold_expired" };
+  } else if (outcome === "REFUND_RACE") {
+    // First expire the reservation, then send late PaymentCaptured to trigger auto-refund compensation
+    await sagaService.handleSagaEvent(
+      existing.id,
+      {
+        messageId: `sim_exp_${existing.id}_${Date.now()}`,
+        eventType: "ReservationExpired",
+        payload: { reason: "simulated_hold_expired_before_webhook" },
+      },
+      req.correlationId
+    );
+    eventType = "PaymentCaptured";
+    payload = { razorpayPaymentId: `pay_late_${Date.now()}` };
+  }
+
+  const result = await sagaService.handleSagaEvent(
+    existing.id,
+    {
+      messageId: `sim_${outcome}_${existing.id}_${Date.now()}`,
+      eventType,
+      payload,
+    },
+    req.correlationId
+  );
+
+  res.status(HTTPSTATUS.OK).json({
+    message: `Simulated ${outcome}`,
+    data: result.order,
+  });
 });
 
 export const sagaEventController = asyncHandler(async (req: Request, res: Response) => {

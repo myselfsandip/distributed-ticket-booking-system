@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -15,7 +16,8 @@ import {
   Users,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
-import { apiRequest, DEMO_FALLBACK_ENABLED } from "@/lib/api-client";
+import { apiRequest, DEMO_FALLBACK_ENABLED, GATEWAY_URL } from "@/lib/api-client";
+import { getAccessToken } from "@/lib/auth-cookies";
 import { demoStore } from "@/lib/demo-store";
 import type { EventItem, GatewayStatus, Order, ScanEvent } from "@/lib/types";
 import { cn, formatPaise, formatRelativeTime } from "@/lib/utils";
@@ -88,11 +90,64 @@ export default function AdminConsolePage() {
     queryFn: () => demoStore.getScanEvents(),
   });
 
+  const [liveGates, setLiveGates] = useState<Array<{ gate_id: string; count: number }> | null>(null);
+
   const { data: statusRes } = useQuery({
     queryKey: ["gateway-status"],
     queryFn: () => apiRequest<{ data: GatewayStatus }>("/status", { skipAuth: true }),
     retry: 0,
   });
+
+  // Connect to live gate check-in SSE stream for the first event when authenticated
+  const primaryEventId = events[0]?.id;
+  useEffect(() => {
+    const token = getAccessToken();
+    if (!primaryEventId || !token) return;
+    let active = true;
+    const controller = new AbortController();
+
+    const connect = async () => {
+      try {
+        const res = await fetch(
+          `${GATEWAY_URL}/admin/events/${encodeURIComponent(primaryEventId)}/live`,
+          {
+            headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
+            credentials: "include",
+            signal: controller.signal,
+          }
+        );
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (active) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const chunks = buffer.split("\n\n");
+          buffer = chunks.pop() ?? "";
+          for (const chunk of chunks) {
+            const line = chunk.split("\n").find((l) => l.startsWith("data: "));
+            if (!line) continue;
+            const parsed = JSON.parse(line.slice(6)) as {
+              gates?: Array<{ gate_id: string; count: number }>;
+            };
+            if (parsed.gates && parsed.gates.length > 0 && active) {
+              setLiveGates(parsed.gates);
+            }
+          }
+        }
+      } catch {
+        // Fallback to demo metrics when tickets SSE stream is offline
+      }
+    };
+
+    void connect();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [primaryEventId]);
 
   const totalCapacity = events.reduce(
     (sum, e) => sum + e.tiers.reduce((ts, t) => ts + t.total, 0),
@@ -113,11 +168,21 @@ export default function AdminConsolePage() {
   const duplicates = scanEvents.filter((s) => s.result === "DUPLICATE_ADMISSION");
   const admittedCount = scanEvents.filter((s) => s.result === "ADMITTED").length;
 
-  const gateBreakdown = [
-    { gate: "Gate A · Main", count: 142 + admittedCount, pct: 74 },
-    { gate: "Gate B · VIP / Express", count: 88, pct: 52 },
-    { gate: "Gate C · Backstage", count: 29, pct: 28 },
-  ];
+  const gateBreakdown =
+    liveGates && liveGates.length > 0
+      ? (() => {
+          const max = Math.max(1, ...liveGates.map((g) => g.count));
+          return liveGates.map((g) => ({
+            gate: g.gate_id,
+            count: g.count,
+            pct: Math.round((g.count / max) * 100),
+          }));
+        })()
+      : [
+          { gate: "Gate A · Main", count: 142 + admittedCount, pct: 74 },
+          { gate: "Gate B · VIP / Express", count: 88, pct: 52 },
+          { gate: "Gate C · Backstage", count: 29, pct: 28 },
+        ];
 
   const handleCreateEvent = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -471,6 +536,69 @@ export default function AdminConsolePage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Recent Order Sagas Table */}
+      <Card className="mt-6">
+        <CardHeader className="pb-3">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base">Recent order sagas</CardTitle>
+            <Badge variant="mono">{orders.length} tracked</Badge>
+          </div>
+        </CardHeader>
+        <CardContent>
+          {orders.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No order sagas recorded yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-border text-[11px] uppercase tracking-wider text-muted-foreground">
+                    <th className="pb-2.5 pr-4 font-medium">Order</th>
+                    <th className="pb-2.5 pr-4 font-medium">Event</th>
+                    <th className="pb-2.5 pr-4 font-medium">Saga Step</th>
+                    <th className="pb-2.5 pr-4 font-medium">Total</th>
+                    <th className="pb-2.5 text-right font-medium">Updated</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {orders.slice(0, 8).map((ord) => (
+                    <tr key={ord.id} className="hover:bg-muted/30">
+                      <td className="py-3 pr-4 font-mono font-medium">
+                        <Link href={`/checkout/${ord.id}`} className="hover:underline">
+                          {ord.id}
+                        </Link>
+                      </td>
+                      <td className="py-3 pr-4 text-muted-foreground">{ord.eventTitle}</td>
+                      <td className="py-3 pr-4">
+                        <Badge
+                          variant={
+                            ord.status === "CONFIRMED"
+                              ? "success"
+                              : ord.status === "REFUNDED"
+                                ? "info"
+                                : ord.status === "PENDING"
+                                  ? "warning"
+                                  : "danger"
+                          }
+                          className="text-[10px]"
+                        >
+                          {ord.sagaStep}
+                        </Badge>
+                      </td>
+                      <td className="py-3 pr-4 font-mono">{formatPaise(ord.totalPaise)}</td>
+                      <td className="py-3 text-right font-mono text-muted-foreground">
+                        {formatRelativeTime(ord.updatedAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Duplicate Admission Review Queue */}
       <Card className="mt-6">

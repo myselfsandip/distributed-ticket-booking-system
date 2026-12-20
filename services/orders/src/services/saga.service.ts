@@ -70,12 +70,13 @@ const timelineEntry = (
 
 export const createOrder = async (params: {
   userId: string;
+  userEmail: string;
   idempotencyKey: string;
   queueToken?: string;
   input: CreateOrderInput;
   correlationId?: string;
 }): Promise<{ statusCode: number; body: Record<string, unknown>; replayed: boolean }> => {
-  const { userId, idempotencyKey, queueToken, input, correlationId } = params;
+  const { userId, userEmail, idempotencyKey, queueToken, input, correlationId } = params;
   const requestHash = hashRequest(input);
 
   // 1. Check idempotency key first (key + user_id)
@@ -128,6 +129,7 @@ export const createOrder = async (params: {
     await tx.insert(orders).values({
       id: orderId,
       userId,
+      userEmail,
       eventId: event.id,
       eventTitle: event.title,
       eventVenue: `${event.venue} · ${event.city}`,
@@ -381,7 +383,7 @@ export const handleSagaEvent = async (
             eventCity: cityPart ?? "India",
             eventStartsAt: current.eventStartsAt.toISOString(),
             ownerUserId: current.userId,
-            ownerEmail: "customer@passflow.dev",
+            ownerEmail: current.userEmail,
             items: items.map((i) => ({ tierId: i.tierId, tierName: i.tierName, qty: i.qty })),
           },
           correlationId
@@ -412,7 +414,7 @@ export const handleSagaEvent = async (
           eventCity: cityPart ?? "India",
           eventStartsAt: current.eventStartsAt.toISOString(),
           ownerUserId: current.userId,
-          ownerEmail: "customer@passflow.dev",
+          ownerEmail: current.userEmail,
           items: items.map((i) => ({ tierId: i.tierId, tierName: i.tierName, qty: i.qty })),
         },
       });

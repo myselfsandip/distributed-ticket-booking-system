@@ -5,6 +5,7 @@ import {
   getOrderController,
   listOrdersController,
   sagaEventController,
+  simulatePaymentController,
 } from "../controllers/orders.controller.js";
 import {
   joinQueueController,
@@ -23,6 +24,7 @@ publicRoutes.get("/queue/status", queueStatusSseController);
 publicRoutes.post("/orders", createOrderController);
 publicRoutes.get("/orders", listOrdersController);
 publicRoutes.get("/orders/:id", getOrderController);
+publicRoutes.post("/orders/:id/simulate-payment", simulatePaymentController);
 publicRoutes.get("/admin/sagas", requireRoles("organizer", "admin"), adminSagasController);
 
 export const internalRoutes = Router();

@@ -17,6 +17,7 @@
     "db:seed": "tsx src/seeders/seed.ts"
   },
   "dependencies": {
+    "@passflow/observability": "workspace:*",
     "bcrypt": "^6.0.0",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

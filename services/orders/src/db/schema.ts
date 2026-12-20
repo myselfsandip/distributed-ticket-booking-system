@@ -53,6 +53,7 @@ export const orders = pgTable(
       .primaryKey()
       .$defaultFn(() => `ord_${nanoid(12).toUpperCase()}`),
     userId: text("user_id").notNull(),
+    userEmail: varchar("user_email", { length: 255 }).notNull().default("customer@passflow.dev"),
     eventId: text("event_id").notNull(),
     eventTitle: varchar("event_title", { length: 160 }).notNull(),
     eventVenue: varchar("event_venue", { length: 240 }).notNull(),

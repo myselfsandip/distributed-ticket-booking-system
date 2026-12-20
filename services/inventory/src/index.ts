@@ -3,6 +3,7 @@ import http from "node:http";
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { createServiceMetrics } from "@passflow/observability";
 import { Env } from "./config/env.config.js";
 import { logger } from "./config/logger.js";
 import { pool } from "./db/index.js";
@@ -17,8 +18,10 @@ import { startKafka, stopKafka } from "./kafka/index.js";
 
 const app = express();
 const server = http.createServer(app);
+const metrics = createServiceMetrics("inventory");
 
 app.use(correlationIdMiddleware);
+app.use(metrics.middleware);
 app.use(helmet());
 app.use(cors());
 app.use(express.json({ limit: "1mb" }));
@@ -36,6 +39,7 @@ app.use((req, res, next) => {
 });
 
 app.get("/health", healthController);
+app.get("/metrics", metrics.handler);
 app.use("/api/v1", publicRoutes);
 app.use("/internal", internalRoutes);
 

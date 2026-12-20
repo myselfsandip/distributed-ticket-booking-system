@@ -18,6 +18,7 @@
   "dependencies": {
     "@passflow/contracts": "workspace:*",
     "@passflow/kafka": "workspace:*",
+    "@passflow/observability": "workspace:*",
     "@passflow/outbox": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",

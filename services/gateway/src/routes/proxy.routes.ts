@@ -58,6 +58,7 @@ router.get("/queue/status", authenticate, queueSseProxy);
 router.post("/orders", authenticate, orderLimiter, requireIdempotencyKey, ordersProxy);
 router.get("/orders", authenticate, ordersProxy);
 router.get("/orders/:id", authenticate, ordersProxy);
+router.post("/orders/:id/simulate-payment", authenticate, ordersProxy);
 
 // Razorpay webhook (raw body preserved for HMAC-SHA256 verification)
 router.post("/webhooks/razorpay", paymentsWebhookProxy);

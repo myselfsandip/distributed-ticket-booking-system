@@ -14,6 +14,7 @@ import {
   Receipt,
   Sun,
   Ticket,
+  User as UserIcon,
   X,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
@@ -195,6 +196,10 @@ export function SiteHeader() {
                 <DropdownMenuItem onClick={() => router.push("/admin")}>
                   <LayoutDashboard className="size-4 text-muted-foreground" />
                   Live Console
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => router.push("/profile")}>
+                  <UserIcon className="size-4 text-muted-foreground" />
+                  Account &amp; Security
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

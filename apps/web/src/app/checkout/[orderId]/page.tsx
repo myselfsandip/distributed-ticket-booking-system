@@ -88,21 +88,42 @@ export default function CheckoutOrderPage() {
   const runOutcome = async (outcome: "SUCCESS" | "FAIL" | "EXPIRE" | "REFUND_RACE") => {
     if (!order) return;
     setProcessing(outcome);
-    await new Promise((r) => setTimeout(r, 700));
     try {
-      const { issuedTickets } = demoStore.completeOrderSaga(order.id, outcome, user);
+      let usedLive = false;
+      try {
+        await apiRequest(`/orders/${order.id}/simulate-payment`, {
+          method: "POST",
+          body: JSON.stringify({ outcome }),
+        });
+        usedLive = true;
+      } catch (err) {
+        if (!DEMO_FALLBACK_ENABLED) throw err;
+      }
+
+      if (!usedLive) {
+        await new Promise((r) => setTimeout(r, 500));
+        const { issuedTickets } = demoStore.completeOrderSaga(order.id, outcome, user);
+        if (outcome === "SUCCESS") {
+          toast.success(`Order confirmed! ${issuedTickets.length} signed QR pass(es) issued.`);
+        } else if (outcome === "REFUND_RACE") {
+          toast.warning("Late webhook caught — automatic refund compensation triggered.");
+        } else {
+          toast.info("Saga compensated — reserved stock returned to Postgres & Redis.");
+        }
+      } else {
+        if (outcome === "SUCCESS") {
+          toast.success("Payment captured — saga committed & issuing signed QR tickets.");
+        } else if (outcome === "REFUND_RACE") {
+          toast.warning("Late webhook caught — automatic refund compensation triggered.");
+        } else {
+          toast.info("Saga compensated — reserved stock returned to Postgres & Redis.");
+        }
+      }
+
       await queryClient.invalidateQueries({ queryKey: ["order", orderId] });
       await queryClient.invalidateQueries({ queryKey: ["orders"] });
       await queryClient.invalidateQueries({ queryKey: ["tickets"] });
       await queryClient.invalidateQueries({ queryKey: ["events"] });
-
-      if (outcome === "SUCCESS") {
-        toast.success(`Order confirmed! ${issuedTickets.length} signed QR pass(es) issued.`);
-      } else if (outcome === "REFUND_RACE") {
-        toast.warning("Late webhook caught — automatic refund compensation triggered.");
-      } else {
-        toast.info("Saga compensated — reserved stock returned to Postgres & Redis.");
-      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Action failed");
     } finally {

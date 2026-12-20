@@ -6,3 +6,4 @@ packages:
   - "services/orders"
   - "services/payments"
   - "services/tickets"
+  - "services/notifications"

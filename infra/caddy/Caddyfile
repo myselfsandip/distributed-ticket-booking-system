@@ -1,0 +1,18 @@
+# Automatic HTTPS reverse proxy for Passflow (enables browser camera access on mobile)
+# Replace {$DOMAIN} with your domain name in production, or run localhost for local HTTPS.
+
+{$DOMAIN:localhost} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy host.docker.internal:4000
+	}
+
+	handle /health {
+		reverse_proxy host.docker.internal:4000
+	}
+
+	handle {
+		reverse_proxy host.docker.internal:3000
+	}
+}

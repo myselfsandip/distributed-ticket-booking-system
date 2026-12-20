@@ -1,0 +1,222 @@
+openapi: 3.1.0
+info:
+  title: Passflow — Distributed Ticket-Booking Engine API
+  version: 1.0.0
+  description: >
+    API Gateway surface for the Passflow distributed ticket-booking engine.
+    Enforces JWT authentication, rate limiting, Idempotency-Key protection,
+    and role-based authorization across microservices.
+servers:
+  - url: http://localhost:4000/api/v1
+    description: Local API Gateway
+paths:
+  /status:
+    get:
+      summary: Gateway & downstream service health matrix
+      responses:
+        "200":
+          description: Service status map
+  /auth/register:
+    post:
+      summary: Register a new user account
+      responses:
+        "201":
+          description: Account created with access + refresh tokens
+        "409":
+          description: Email already exists
+  /auth/login:
+    post:
+      summary: Authenticate and issue JWT access + rotating refresh token
+      responses:
+        "200":
+          description: Signed in
+        "401":
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token and issue a fresh access token
+      responses:
+        "200":
+          description: Token rotated
+        "401":
+          description: Invalid or reused refresh token
+  /auth/me:
+    get:
+      summary: Get authenticated user profile
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: User profile
+    patch:
+      summary: Update user display name or avatar URL
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Updated profile
+  /auth/logout-all:
+    post:
+      summary: Revoke all active refresh sessions for the user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: All sessions revoked
+  /events:
+    get:
+      summary: List events and ticket tiers
+      responses:
+        "200":
+          description: Event catalog
+    post:
+      summary: Create an event with tiers (organizer/admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201":
+          description: Event created
+  /events/{id}:
+    get:
+      summary: Get a single event with live tier stock counts
+      responses:
+        "200":
+          description: Event details
+    patch:
+      summary: Update event metadata or status (organizer/admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Event updated
+  /queue/join:
+    post:
+      summary: Join waiting room sorted set for an event
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Initial queue position & ETA
+  /queue/status:
+    get:
+      summary: Stream waiting room position over SSE until signed queue token is issued
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: eventId
+          in: query
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: text/event-stream updates
+  /orders:
+    post:
+      summary: Create reservation order (starts saga)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 8 }
+        - name: x-queue-token
+          in: header
+          required: false
+          schema: { type: string }
+      responses:
+        "201":
+          description: Stock held for 10 minutes
+        "409":
+          description: Sold out
+        "422":
+          description: Idempotency key reused with different payload
+    get:
+      summary: List current user's orders
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: User orders
+  /orders/{id}:
+    get:
+      summary: Get order status and saga execution timeline
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Order detail
+  /webhooks/razorpay:
+    post:
+      summary: Raw-body HMAC-SHA256 verified Razorpay webhook receiver
+      parameters:
+        - name: X-Razorpay-Signature
+          in: header
+          required: true
+          schema: { type: string }
+        - name: x-razorpay-event-id
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Webhook received (deduplicated)
+  /tickets:
+    get:
+      summary: List tickets owned by authenticated user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Ticket wallet
+  /tickets/{id}/qr:
+    get:
+      summary: Fetch Ed25519-signed QR payload and public key (owner only)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Signed QR payload
+  /tickets/{id}/transfer:
+    post:
+      summary: Transfer ticket to another email (bumps version & invalidates old QR)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Transferred ticket
+  /scanner/devices/register:
+    post:
+      summary: Register a gate scanner device (gate_staff/admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "201":
+          description: Registered device
+  /scanner/events/{id}/manifest:
+    get:
+      summary: Download event ticket manifest + Ed25519 public key
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Event manifest
+  /scanner/verify:
+    post:
+      summary: Verify Ed25519 QR and admit atomically (ON CONFLICT DO NOTHING)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Scan decision (ADMITTED, ALREADY_USED, INVALID_SIGNATURE, VERSION_MISMATCH)
+  /scanner/sync:
+    post:
+      summary: Upload queued offline scans and flag duplicates
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Sync summary
+  /admin/events/{id}/live:
+    get:
+      summary: Live SSE stream of admissions per gate (organizer/admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: text/event-stream telemetry
+  /admin/sagas:
+    get:
+      summary: List recent order sagas across users (organizer/admin)
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Saga list
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

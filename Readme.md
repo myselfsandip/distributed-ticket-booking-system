@@ -178,6 +178,10 @@ All seeded accounts use password: **`Password@123`**
 
 Every service persists events into its own `outbox` table inside the same PostgreSQL transaction as its business write; `@passflow/outbox` polls with `FOR UPDATE SKIP LOCKED` and publishes to Kafka. Every consumer records `messageId` in its `inbox` table for idempotent, effectively-once processing.
 
+- **Observability:** `pnpm obs:up` starts Prometheus (`:9090`), Grafana (`:3001`, `admin`/`admin`), and Jaeger (`:16686`). Every service exposes `/metrics`.
+- **Tests & Fault Injection:** `pnpm test` runs Vitest contract/crypto/concurrency tests; `infra/k6/on-sale-load.js` runs k6 load spikes; `infra/scripts/replay-webhook.mjs` replays a signed Razorpay webhook 5× to verify deduplication.
+- **Docs & ADRs:** See [docs/architecture.md](docs/architecture.md), [docs/openapi.yaml](docs/openapi.yaml), and `docs/adr/`.
+
 ## Planned Next Steps
 
 - **Full offline PWA shell** (Service Worker app-shell caching, Dexie/IndexedDB manifest & scan queue, client-side `@noble/ed25519` verification).

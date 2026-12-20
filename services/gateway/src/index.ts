@@ -4,6 +4,7 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+import { createServiceMetrics } from "@passflow/observability";
 import { Env } from "./config/env.config.js";
 import { logger } from "./config/logger.js";
 import { pool } from "./db/index.js";
@@ -15,10 +16,12 @@ import routes from "./routes/index.js";
 
 const app = express();
 const server = http.createServer(app);
+const metrics = createServiceMetrics("gateway");
 
 app.set("trust proxy", 1);
 
 app.use(correlationIdMiddleware);
+app.use(metrics.middleware);
 app.use(helmet());
 app.use(
   cors({
@@ -59,6 +62,7 @@ app.use((req, res, next) => {
 });
 
 app.get("/health", healthController);
+app.get("/metrics", metrics.handler);
 app.use("/api/v1", routes);
 
 app.use((req, res) => {
