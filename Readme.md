@@ -126,7 +126,6 @@ distributed-ticket-booking-system/
 │   ├── openapi.yaml          # OpenAPI 3.1 gateway spec
 │   ├── adr/                  # Architecture Decision Records (001–003)
 │   └── Project_1_Ticket_Booking_Engine_Plan.md
-├── deployment.md             # AWS EC2 + DuckDNS + Vercel/Netlify deployment guide
 ├── pnpm-workspace.yaml
 └── package.json              # Root scripts for all apps & services
 ```
@@ -172,12 +171,15 @@ Copy `.env.example` to `.env` in each service (and `.env.local` in `apps/web`):
 
 > **Important:** Set the exact same `INTERNAL_GATEWAY_SECRET` across all 5 backend services so gateway-signed headers and internal service callbacks verify properly. Set `REDIS_ENABLED=true` in `inventory` and `orders` for live Redis Lua admission control & sorted-set waiting rooms. Set `KAFKA_ENABLED=true` (`KAFKA_BROKERS=localhost:9092`) across `inventory`, `orders`, `payments`, and `tickets` to run the full **Apache Kafka** outbox relay and consumer topology (with automatic topic + `.dlq` creation). When `KAFKA_ENABLED=false`, services seamlessly fall back to signed internal HTTP callbacks.
 
-### 4. Push Drizzle schemas & seed demo data
+### 4. Generate and apply database migrations
 ```powershell
-pnpm db:push:all
+pnpm run db:generate:all
+pnpm run db:migrate:all
 pnpm db:seed:gateway
 pnpm db:seed:inventory
 ```
+
+Review and commit generated migration files under each service's `drizzle/` directory. To run migrations for only one service, use its command, for example `pnpm run db:generate:gateway` and `pnpm run db:migrate:gateway`.
 
 ### 5. Run in development (from the repo root)
 ```powershell
@@ -242,7 +244,7 @@ Every service persists events into its own `outbox` table inside the same Postgr
 
 - **Observability:** `pnpm obs:up` starts Prometheus (`:9090`), Grafana (`:3001`, `admin`/`admin`), and Jaeger (`:16686`). Every service exposes `/metrics`.
 - **Tests & Fault Injection:** `pnpm test` runs Vitest contract/crypto/concurrency tests; `infra/k6/on-sale-load.js` runs k6 load spikes; `infra/scripts/replay-webhook.mjs` replays a signed Razorpay webhook 5× to verify deduplication.
-- **Docs & Deployment:** See [deployment.md](deployment.md), [docs/openapi.yaml](docs/openapi.yaml), and `docs/adr/`.
+- **Docs:** See [docs/openapi.yaml](docs/openapi.yaml) and `docs/adr/`.
 
 ## Planned Next Steps
 

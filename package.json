@@ -52,7 +52,19 @@
     "db:push:orders": "pnpm --filter @passflow/orders db:push",
     "db:push:payments": "pnpm --filter @passflow/payments db:push",
     "db:push:tickets": "pnpm --filter @passflow/tickets db:push",
-    "db:push:all": "pnpm db:push:gateway && pnpm db:push:inventory && pnpm db:push:orders && pnpm db:push:payments && pnpm db:push:tickets"
+    "db:push:all": "pnpm db:push:gateway && pnpm db:push:inventory && pnpm db:push:orders && pnpm db:push:payments && pnpm db:push:tickets",
+    "db:generate:gateway": "pnpm --filter @passflow/gateway run db:generate",
+    "db:generate:inventory": "pnpm --filter @passflow/inventory run db:generate",
+    "db:generate:orders": "pnpm --filter @passflow/orders run db:generate",
+    "db:generate:payments": "pnpm --filter @passflow/payments run db:generate",
+    "db:generate:tickets": "pnpm --filter @passflow/tickets run db:generate",
+    "db:generate:all": "pnpm run db:generate:gateway && pnpm run db:generate:inventory && pnpm run db:generate:orders && pnpm run db:generate:payments && pnpm run db:generate:tickets",
+    "db:migrate:gateway": "pnpm --filter @passflow/gateway run db:migrate",
+    "db:migrate:inventory": "pnpm --filter @passflow/inventory run db:migrate",
+    "db:migrate:orders": "pnpm --filter @passflow/orders run db:migrate",
+    "db:migrate:payments": "pnpm --filter @passflow/payments run db:migrate",
+    "db:migrate:tickets": "pnpm --filter @passflow/tickets run db:migrate",
+    "db:migrate:all": "pnpm run db:migrate:gateway && pnpm run db:migrate:inventory && pnpm run db:migrate:orders && pnpm run db:migrate:payments && pnpm run db:migrate:tickets"
   },
   "devDependencies": {
     "vitest": "^3.2.4"
