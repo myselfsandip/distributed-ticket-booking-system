@@ -1,0 +1,8 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "services/gateway"
+  - "services/inventory"
+  - "services/orders"
+  - "services/payments"
+  - "services/tickets"
