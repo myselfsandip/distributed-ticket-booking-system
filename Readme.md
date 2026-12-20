@@ -14,32 +14,84 @@ Designed to demonstrate production distributed-systems patterns:
 
 ## Architecture
 
-```text
-apps/web (Next.js 15 + Tailwind v4 + shadcn/ui + Scanner PWA at /scan)
-                          │
-                          ▼
-            services/gateway (:4000)
-   JWT Auth · Refresh Rotation · Rate Limiting · HMAC Proxy · SSE
-     │            │              │              │
-     ▼            ▼              ▼              ▼
-inventory      orders         payments       tickets
- (:4001)       (:4002)        (:4003)        (:4004)
- Events,        Saga           Razorpay       Ed25519 QR,
- tiers, stock,  orchestrator,  raw-body HMAC  atomic check-in,
- Redis Lua,     idempotency,   webhooks,      transfer versioning,
- expiry sweeper queue SSE      dedupe/refunds manifest & sync
-     │            │              │              │
-     ▼            ▼              ▼              ▼
-  +------------ Apache Kafka (KRaft) -------------+
-  | inventory.commands/events  payment.commands/events
-  | ticket.commands/events     order.events   + *.dlq
-  +-----------------------------------------------+
-     │            │              │              │
-     ▼            ▼              ▼              ▼
- PostgreSQL    PostgreSQL     PostgreSQL     PostgreSQL
- (isolated DB per service — no cross-service table reads)
+### System Overview
 
-Infra (infra/docker-compose.yml): PostgreSQL 16 · Redis 7 · Apache Kafka 3.9 (KRaft)
+```mermaid
+flowchart TD
+    Web["Next.js Web App + Scanner PWA (/scan)"] --> GW["API Gateway (:4000) — Auth · Rate Limits · SSE"]
+    GW --> INV["Inventory (:4001) — Stock · Redis Lua · Sweeper"]
+    GW --> ORD["Orders (:4002) — Saga · Idempotency · Queue"]
+    GW --> PAY["Payments (:4003) — Razorpay · HMAC · Refunds"]
+    GW --> TKT["Tickets (:4004) — Ed25519 QR · Check-In"]
+
+    GW --- PG0[("passflow_gateway")]
+    INV --- PG1[("passflow_inventory")]
+    INV --- REDIS[("Redis 7")]
+    ORD --- PG2[("passflow_orders")]
+    ORD --- REDIS
+    PAY --- PG3[("passflow_payments")]
+    TKT --- PG4[("passflow_tickets")]
+
+    INV <--> KAFKA["Apache Kafka 3.9 (KRaft)"]
+    ORD <--> KAFKA
+    PAY <--> KAFKA
+    TKT <--> KAFKA
+    KAFKA --> NOTIF["Notifications Worker (Email Stubs)"]
+
+    GW -.-> PROM["Prometheus · Grafana · Jaeger"]
+    INV -.-> PROM
+    ORD -.-> PROM
+    PAY -.-> PROM
+    TKT -.-> PROM
+```
+
+### Happy Path Checkout Sequence
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant GW as API Gateway
+    participant ORD as Orders (Saga)
+    participant INV as Inventory
+    participant PAY as Payments
+    participant K as Apache Kafka
+    participant TKT as Tickets
+
+    User->>GW: POST /orders (Idempotency-Key)
+    GW->>ORD: Forward with HMAC user context
+    ORD->>INV: ReserveStock (Redis Lua + Postgres CHECK)
+    INV-->>ORD: StockReserved (10m hold)
+    ORD-->>K: outbox -> payment.commands (CreatePaymentOrder)
+    K-->>PAY: CreatePaymentOrder
+    PAY->>GW: Razorpay webhook (payment.captured)
+    PAY-->>K: outbox -> payment.events (PaymentCaptured)
+    K-->>ORD: PaymentCaptured
+    ORD-->>K: outbox -> inventory.commands (CommitStock)
+    ORD-->>K: outbox -> ticket.commands (IssueTickets)
+    K-->>TKT: IssueTickets (Ed25519 sign)
+    TKT-->>K: outbox -> ticket.events (TicketsIssued)
+    K-->>ORD: TicketsIssued -> CONFIRMED
+```
+
+### Failure & Compensation Sequence (Late Webhook After Expiry)
+
+```mermaid
+sequenceDiagram
+    participant SW as Expiry Sweeper
+    participant INV as Inventory
+    participant K as Apache Kafka
+    participant ORD as Orders (Saga)
+    participant PAY as Payments
+
+    SW->>INV: FOR UPDATE SKIP LOCKED (expired HELD rows)
+    INV->>INV: Return stock to Postgres + Redis
+    INV-->>K: ReservationExpired
+    K-->>ORD: Mark order EXPIRED
+    PAY-->>K: Late PaymentCaptured webhook
+    K-->>ORD: Order is EXPIRED -> REFUNDING
+    ORD-->>K: payment.commands (RefundPayment)
+    K-->>PAY: Process refund -> PaymentRefunded
+    PAY-->>K: PaymentRefunded -> REFUNDED
 ```
 
 ---
@@ -53,18 +105,28 @@ distributed-ticket-booking-system/
 ├── packages/
 │   ├── contracts/            # Shared Zod message envelopes, topics & payload schemas
 │   ├── kafka/                # Apache Kafka producer/consumer wrapper, retry+jitter & DLQ
-│   └── outbox/               # Reusable FOR UPDATE SKIP LOCKED transactional outbox relay
+│   ├── outbox/               # Reusable FOR UPDATE SKIP LOCKED transactional outbox relay
+│   └── observability/        # Prometheus /metrics registry & HTTP latency histograms
 ├── services/
 │   ├── gateway/              # Auth (Drizzle + Postgres), sessions, rate limits, proxy (:4000)
 │   ├── inventory/            # Events, tiers, Redis Lua gate, reservations & sweeper (:4001)
 │   ├── orders/               # Saga orchestrator, idempotency keys, waiting room SSE (:4002)
 │   ├── payments/             # Razorpay orders, raw-body HMAC webhook dedupe, refunds (:4003)
-│   └── tickets/              # Ed25519 QR sign/verify, atomic admissions, sync, SSE (:4004)
+│   ├── tickets/              # Ed25519 QR sign/verify, atomic admissions, sync, SSE (:4004)
+│   └── notifications/        # Kafka consumer worker dispatching email stubs
+├── tests/
+│   └── engine.test.ts        # Vitest contract, Ed25519, HMAC & concurrency tests
 ├── infra/
-│   ├── docker-compose.yml    # Postgres 16, Redis 7, Apache Kafka (KRaft)
-│   └── init-dbs.sql          # Creates isolated DBs for all 5 services
+│   ├── docker-compose.yml              # Postgres 16, Redis 7, Apache Kafka 3.9 (KRaft)
+│   ├── docker-compose.observability.yml # Prometheus, Grafana, Jaeger
+│   ├── caddy/Caddyfile                 # Automatic HTTPS reverse proxy
+│   ├── k6/on-sale-load.js              # On-sale spike load test
+│   └── scripts/replay-webhook.mjs      # 5x Razorpay webhook idempotency test
 ├── docs/
+│   ├── openapi.yaml          # OpenAPI 3.1 gateway spec
+│   ├── adr/                  # Architecture Decision Records (001–003)
 │   └── Project_1_Ticket_Booking_Engine_Plan.md
+├── deployment.md             # AWS EC2 + DuckDNS + Vercel/Netlify deployment guide
 ├── pnpm-workspace.yaml
 └── package.json              # Root scripts for all apps & services
 ```
@@ -180,13 +242,11 @@ Every service persists events into its own `outbox` table inside the same Postgr
 
 - **Observability:** `pnpm obs:up` starts Prometheus (`:9090`), Grafana (`:3001`, `admin`/`admin`), and Jaeger (`:16686`). Every service exposes `/metrics`.
 - **Tests & Fault Injection:** `pnpm test` runs Vitest contract/crypto/concurrency tests; `infra/k6/on-sale-load.js` runs k6 load spikes; `infra/scripts/replay-webhook.mjs` replays a signed Razorpay webhook 5× to verify deduplication.
-- **Docs & ADRs:** See [docs/architecture.md](docs/architecture.md), [docs/openapi.yaml](docs/openapi.yaml), and `docs/adr/`.
+- **Docs & Deployment:** See [deployment.md](deployment.md), [docs/openapi.yaml](docs/openapi.yaml), and `docs/adr/`.
 
 ## Planned Next Steps
 
 - **Full offline PWA shell** (Service Worker app-shell caching, Dexie/IndexedDB manifest & scan queue, client-side `@noble/ed25519` verification).
-- **Automated testing & fault injection** (Vitest concurrency tests, k6 load report, Toxiproxy failure scenarios).
-- **Observability & notifications** (OpenTelemetry tracing, Prometheus/Grafana dashboards, email notification worker, Caddy HTTPS reverse proxy).
 
 ## Out of Scope
 
