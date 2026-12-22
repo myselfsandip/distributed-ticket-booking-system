@@ -1,4 +1,4 @@
-import rateLimit from "express-rate-limit";
+import { rateLimit, ipKeyGenerator } from "express-rate-limit";
 import { HTTPSTATUS } from "../config/http.config.js";
 import { ErrorCodeEnum } from "../utils/error-code.enum.js";
 
@@ -37,7 +37,7 @@ export const orderLimiter = rateLimit({
   max: 15,
   standardHeaders: true,
   legacyHeaders: false,
-  keyGenerator: (req) => req.user?.id ?? req.ip ?? "unknown",
+  keyGenerator: (req) => req.user?.id ?? ipKeyGenerator(req.ip ?? "unknown"),
   handler: (req, res) => {
     res.setHeader("Retry-After", "60");
     res.status(HTTPSTATUS.TOO_MANY_REQUESTS).json({
