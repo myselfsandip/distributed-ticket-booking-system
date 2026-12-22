@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
-import type { GatewayStatus } from "@/lib/types";
+import type { GatewayStatus, UserRole } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useAuth } from "./auth-provider";
 import { Avatar, AvatarFallback } from "./ui/avatar";
@@ -33,12 +33,16 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 
-const NAV_ITEMS = [
+const NAV_ITEMS: Array<{
+  href: string;
+  label: string;
+  roles?: UserRole[];
+}> = [
   { href: "/", label: "Events" },
-  { href: "/orders", label: "Orders" },
-  { href: "/tickets", label: "My Tickets" },
-  { href: "/scan", label: "Scanner" },
-  { href: "/admin", label: "Console" },
+  { href: "/orders", label: "Orders", roles: ["customer", "admin"] },
+  { href: "/tickets", label: "My Tickets", roles: ["customer", "admin"] },
+  { href: "/scan", label: "Scanner", roles: ["gate_staff", "admin"] },
+  { href: "/admin", label: "Console", roles: ["organizer", "admin"] },
 ];
 
 export function SiteHeader() {
@@ -70,6 +74,10 @@ export function SiteHeader() {
         .toUpperCase()
     : "?";
 
+  const visibleNavItems = NAV_ITEMS.filter(
+    (item) => !item.roles || (!!user && item.roles.includes(user.role))
+  );
+
   const handleLogout = async () => {
     await logout();
     router.push("/");
@@ -96,7 +104,7 @@ export function SiteHeader() {
 
           {/* Desktop nav */}
           <nav className="hidden items-center gap-1 md:flex">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active =
                 item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
@@ -181,22 +189,30 @@ export function SiteHeader() {
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => router.push("/tickets")}>
-                  <Ticket className="size-4 text-muted-foreground" />
-                  My Tickets
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/orders")}>
-                  <Receipt className="size-4 text-muted-foreground" />
-                  Orders & Sagas
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/scan")}>
-                  <QrCode className="size-4 text-muted-foreground" />
-                  Gate Scanner
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => router.push("/admin")}>
-                  <LayoutDashboard className="size-4 text-muted-foreground" />
-                  Live Console
-                </DropdownMenuItem>
+                {(user.role === "customer" || user.role === "admin") && (
+                  <DropdownMenuItem onClick={() => router.push("/tickets")}>
+                    <Ticket className="size-4 text-muted-foreground" />
+                    My Tickets
+                  </DropdownMenuItem>
+                )}
+                {(user.role === "customer" || user.role === "admin") && (
+                  <DropdownMenuItem onClick={() => router.push("/orders")}>
+                    <Receipt className="size-4 text-muted-foreground" />
+                    Orders & Sagas
+                  </DropdownMenuItem>
+                )}
+                {(user.role === "gate_staff" || user.role === "admin") && (
+                  <DropdownMenuItem onClick={() => router.push("/scan")}>
+                    <QrCode className="size-4 text-muted-foreground" />
+                    Gate Scanner
+                  </DropdownMenuItem>
+                )}
+                {(user.role === "organizer" || user.role === "admin") && (
+                  <DropdownMenuItem onClick={() => router.push("/admin")}>
+                    <LayoutDashboard className="size-4 text-muted-foreground" />
+                    Live Console
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onClick={() => router.push("/profile")}>
                   <UserIcon className="size-4 text-muted-foreground" />
                   Account &amp; Security
@@ -239,7 +255,7 @@ export function SiteHeader() {
       {mobileOpen && (
         <div className="border-t border-border bg-card px-4 py-3 md:hidden">
           <nav className="flex flex-col gap-1">
-            {NAV_ITEMS.map((item) => {
+            {visibleNavItems.map((item) => {
               const active =
                 item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
               return (
